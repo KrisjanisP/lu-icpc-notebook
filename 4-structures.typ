@@ -1,418 +1,397 @@
-= Data structures
+#import "print-layout.typ": packet-guide, reference-page
+
+#reference-page[
+#packet-guide()
+= Data structures <structures>
+
+Choose by operation: a Fenwick tree handles point adds and sums; a lazy segment tree adds to an entire range. For static data, the sparse table answers minima and the merge sort tree counts values below a threshold.
 
 == Policy-based data structures (PBDS)
 
-// from blog https://codeforces.com/blog/entry/60737
-
-preamble
+GNU extension. `gp_hash_table` supports `table[key]`, `find` and `erase` in expected $O(1)$ time.
 ```cpp
 #include <ext/pb_ds/assoc_container.hpp>
 #include <ext/pb_ds/tree_policy.hpp>
 using namespace __gnu_pbds;
-using namespace std;
-```
-
-5x faster hash map
-```cpp
 gp_hash_table<int, int> table;
 ```
 
-defeating anti-hash tests
+For patterned integer keys, mix each key with a seed chosen once per run to reduce collisions:
 ```cpp
-const int RANDOM = chrono::high_resolution_clock::now().time_since_epoch().count();
-struct chash {
-    int operator()(int x) const { return x ^ RANDOM; }
-};
-gp_hash_table<key, int, chash> table;
-```
-
-// from blog https://codeforces.com/blog/entry/11080
-
-ordered set with support for `find_by_order()` and `order_of_key()`
-
-```cpp
-tree<int,null_type,less<int>,
-rb_tree_tag,tree_order_statistics_node_update> t;
-```
-
-#block(breakable:false,[
-== Treap
-
-```cpp
-struct Node{
-    int value, cnt, pri; Node *left, *right;
-    Node(int p) : value(p), cnt(1), pri(gen()),
-        left(NULL), right(NULL) {};
-};
-typedef Node* pnode;
-int get(pnode q){if(!q) return 0; return q->cnt;}
-void update_cnt(pnode &q){
-    if(!q) return; q->cnt=get(q->left)+get(q->right)+1;
-}
-void merge(pnode &T, pnode lef, pnode rig){
-    if(!lef){T=rig;return;} if(!rig){T=lef;return;}
-    if(lef->pri>rig->pri){merge(lef->right,lef->right,rig);T=lef;
-    }else{merge(rig->left, lef, rig->left); T = rig;}
-    update_cnt(T);
-}
-void split(pnode cur, pnode &lef, pnode &rig, int key){
-    if(!cur){lef=rig=NULL;return;} int id=get(cur->left)+1;
-    if(id<=key){split(cur->right,cur->right,rig,key-id);lef=cur;}
-    else {split(cur->left, lef, cur->left, key); rig = cur;}
-    update_cnt(cur);
-}
-```
-])
-
-#block(breakable:false,[
-== Lazy segment tree
-
-```cpp
-struct SumSegmentTree{
-    vector<ll> S, O, L; // S: segment tree, O: original, L: lazy
-    void build(ll ti, ll tl, ll tr){
-        if(tl==tr){S[ti]=O[tl]; return;}
-        build(ti*2,tl,(tl+tr)/2);build((ti*2)+1,(tl+tr)/2+1,tr);
-        S[ti]=S[ti*2]+S[(ti*2)+1];
-    }
-    void push(ll ti, ll tl, ll tr){
-        S[ti] += L[ti]*(tr-tl+1); if(tl==tr){L[ti]=0;return;}
-        L[ti+ti] += L[ti],L[ti+ti+1] += L[ti]; L[ti] = 0;
-    }
-    ll query(ll ti, ll tl, ll tr, ll i, ll j){
-        push(ti, tl, tr);
-        if(i<=tl&&tr<=j) return S[ti]; if(tr<i||tl>j) return 0;
-        ll a = query(ti*2, tl, (tl+tr)/2, i, j);
-        ll b = query((ti*2)+1, ((tl+tr)/2)+1,tr, i, j);
-        return a+b;
-    }
-    void update(ll ti, ll tl, ll tr, ll i, ll j, ll v){
-        if(i<=tl&&tr<=j){L[ti]+=v;return;}
-        if(tr<i||tl>j) return; S[ti]+=v*(i-j+1);
-        update(ti*2,tl,(tl+tr)/2,i,j,v);
-        update((ti*2)+1,(tl+tr)/2+1,tr,i,j,v);
-    };
-    ST(vector<ll> &V){
-        O = V; S.resize(O.size()*4, 0); L.resize(O.size()*4, 0);
-        build(1, 0, O.size()-1);
+struct Chash {
+    size_t operator()(int x) const {
+        static const uint64_t salt =
+            chrono::steady_clock::now()
+                .time_since_epoch().count();
+        uint64_t z = uint64_t(x) + salt + 0x9e3779b97f4a7c15ULL;
+        z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+        z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+        return z ^ (z >> 31);
     }
 };
+gp_hash_table<int, int, Chash> salted;
 ```
-])
 
-#block(breakable:false,[
-== Sparse table
-
+Ordered set: `find_by_order(k)` gives an iterator to the
+0-based kth element (or `end()`); `order_of_key(x)` counts
+keys less than x. Operations are $O(log n)$; keys are unique.
 ```cpp
-const int N, M; //M=log2(N)
-int sparse[N][M];
-void build() {
-  for(int i = 0; i < n; i++) sparse[i][0] = v[i];
-  for(int j = 1; j < M; j++) for(int i = 0; i < n; i++)
-    sparse[i][j] = i + (1 << j - 1) < n
-      ? min(sparse[i][j - 1], sparse[i + (1 << j - 1)][j - 1]) 
-      : sparse[i][j - 1];
-}
-int query(int a, int b){
-  int pot = 32 - __builtin_clz(b - a) - 1;
-  return min(sparse[a][pot], sparse[b - (1 << pot) + 1][pot]);
-}
+tree<int, null_type, less<int>, rb_tree_tag,
+     tree_order_statistics_node_update> t;
 ```
-])
 
-#block( breakable: false,[
+#colbreak(weak: true)
+
 == Fenwick tree
 
+`FenwickTree f(n)` starts with zeros; `f.add(i,x)` adds `x` at `i`. This API is *inclusive*: `sum(r)` sums `[0,r]`; `sum(l,r)` sums `[l,r]`. For the half-open range `[l,r)` call `sum(l,r-1)`. The empty prefix `sum(-1)` is zero. $O(log n)$ per call, $O(n)$ space.
 ```cpp
 struct FenwickTree {
-    int n;vector<ll> bit; // binary indexed tree
-    FenwickTree(int n) {this->n=n;bit.assign(n, 0);}
-    ll sum(int r) {
-        ll ret=0;
-        for(;r>=0;r=(r&(r+1))-1) ret+=bit[r];
-        return ret;
+    int n; vector<long long> bit;
+    FenwickTree(int n) : n(n), bit(n) {}
+    long long sum(int r) const {
+        long long s = 0;
+        for (; r>=0; r=(r&(r+1))-1) s += bit[r];
+        return s;
     }
-    ll sum(int l, int r){return sum(r)-sum(l-1);}
-    void add(int idx, ll delta){
-        for(;idx<n;idx=idx|(idx+1))bit[idx]+=delta;
+    long long sum(int l,int r) const {
+        return sum(r)-sum(l-1);
+    }
+    void add(int i,long long x) {
+        for (; i<n; i=i|(i+1)) bit[i] += x;
     }
 };
 ```
-])
 
+== Sparse table
 
-#block( breakable: false,[
-
-== Trie
-
+For a fixed nonempty `vector<int>`, build `SparseTable t(a)`. `t.query(l,r)` returns the minimum on nonempty `[l,r)`. Its two power-of-two blocks may overlap: taking a minimum twice is harmless, summing twice is not. $O(n log n)$ build and space, $O(1)$ per query.
 ```cpp
-const int K = 26;
-
-struct Vertex {
-    int next[K];
-    bool output = false;
-    Vertex() {fill(begin(next), end(next), -1);}
+struct SparseTable {
+    vector<vector<int>> st;
+    SparseTable(const vector<int>& a) {
+        int n = a.size(), k = 32-__builtin_clz(n);
+        st.assign(k, vector<int>(n)); st[0] = a;
+        for (int j=1; j<k; ++j)
+            for (int i=0; i+(1<<j)<=n; ++i)
+                st[j][i] = min(st[j-1][i],
+                    st[j-1][i+(1<<(j-1))]);
+    }
+    int query(int l,int r) {
+        int k = 31-__builtin_clz(r-l);
+        return min(st[k][l], st[k][r-(1<<k)]);
+    }
 };
+```
 
-vector<Vertex> t(1); // trie nodes
+]
+#reference-page[
 
-void add_string(string const& s) {
-    int v = 0;
-    for (char ch : s) {
-        int c = ch - 'a';
-        if (t[v].next[c] == -1) {
-            t[v].next[c] = t.size();
-            t.emplace_back(); 
+== Treap
+
+`Treap t;` starts an empty sequence. `t.insert(i,x)` inserts before index `i` (use the current size to append); `erase(i)` and `at(i)` require an existing index. Subtree sizes let `split(t,k,...)` put the first $k$ items on the left. Random priorities give expected $O(log n)$ per operation.
+```cpp
+struct Treap {
+    struct Node {
+        int val, cnt = 1;
+        uint32_t pri;
+        Node *l = nullptr, *r = nullptr;
+        Node(int v, uint32_t p) : val(v), pri(p) {}
+    };
+    Node* root = nullptr;
+    mt19937 rng{random_device{}()};
+    Treap() = default;
+    Treap(const Treap&) = delete;
+    Treap& operator=(const Treap&) = delete;
+    int size(Node* t) { return t ? t->cnt : 0; }
+    void pull(Node* t) {
+        t->cnt = 1 + size(t->l) + size(t->r);
+    }
+    void split(Node* t, int k, Node*& a, Node*& b) {
+        if (!t) { a = b = nullptr; return; }
+        if (size(t->l) >= k) {
+            split(t->l, k, a, t->l); b = t;
+        } else {
+            split(t->r, k-size(t->l)-1, t->r, b);
+            a = t;
         }
-        v = t[v].next[c];
+        pull(t);
     }
-    t[v].output = true;
-}
-```
-])
-
-#block( breakable: false,[
-
-== Aho-Corasick
-
-```cpp
-const int K = 26; 
-struct V {
-    int n[K], go[K], p = -1; // next, go transitions, parent
-    char ch;                 // char from parent to this node
-    bool out = false;        // is end of a pattern
-    int l = -1, d = -1, e = -1; // fail link, depth, exit length
-    V(int parent = -1, char c = '$') : p(parent), ch(c) {
-        fill(n, n + K, -1);   // initialize transitions
-        fill(go, go + K, -1); // initialize go transitions
-    }
-};
-vector<V> t(1);
-void add_string(const string& s){ // Add a string to the trie
-    int v = 0;
-    for(char c : s){
-        int ci = c - 'a';
-        if(t[v].n[ci] == -1){
-            t[v].n[ci] = t.size();
-            t.emplace_back(v, c); // create new node
+    Node* merge(Node* a, Node* b) {
+        if (!a || !b) return a ? a : b;
+        if (a->pri > b->pri) {
+            a->r = merge(a->r, b);
+            pull(a); return a;
         }
-        v = t[v].n[ci];
+        b->l = merge(a, b->l); pull(b); return b;
     }
-    t[v].out = true; // mark end of pattern
-}
-int go_func(int v, char c);
-int get_link(int v){ // Get the fail link for node v
-    if(t[v].l == -1){
-        if(v == 0 || t[v].p == 0) t[v].l = 0;
-        else t[v].l = go_func(get_link(t[v].p), t[v].ch);
-    } return t[v].l;
-}
-// Compute the transition for node v with character c
-int go_func(int v, char c){
-    int ci = c - 'a';
-    if(t[v].go[ci] == -1){
-        if(t[v].n[ci] != -1) t[v].go[ci] = t[v].n[ci];
-        else t[v].go[ci] = (v==0) ? 0 : go_func(get_link(v),c);
+    void insert(int i, int x) {
+        Node* mid = new Node(x, rng());
+        Node *a, *b; split(root, i, a, b);
+        root = merge(merge(a, mid), b);
     }
-    return t[v].go[ci];
-}
+    void erase(int i) {
+        Node *a, *b, *c;
+        split(root, i, a, b); split(b, 1, b, c);
+        delete b; root = merge(a, c);
+    }
 ```
-
-])
-
-#block( breakable: false,[
-== Disjoint Set Union
-
+#colbreak(weak: true)
 ```cpp
-struct DSU {
-    vector<int> p, r; // p: parent, r: rank
-    DSU(int n) {
-        p.resize(n); r.resize(n);
-        for (int i = 0; i < n; i++) p[i] = i;
+    // Treap, continued
+    int at(int i) {
+        Node* t = root;
+        while (true) {
+            int k = size(t->l);
+            if (i == k) return t->val;
+            if (i < k) t = t->l;
+            else { i -= k+1; t = t->r; }
+        }
     }
-    int f(int a){if (p[a] == a) return a; return p[a] = f(p[a]);}
-    void unite(int a, int b) {
-        a = f(a), b = f(b); if (a == b) return;
-        if (r[a] < r[b]) p[a] = b; else if (r[a] > r[b]) p[b] = a;
-        else {p[b] = a; r[a]++;}
+    void clear(Node* t) {
+        if (!t) return;
+        clear(t->l); clear(t->r); delete t;
     }
+    ~Treap() { clear(root); }
 };
 ```
-])
-
-#block( breakable: false,[
 
 == Merge sort tree
 
+`MergeSortTree t(a)` builds from a fixed `vector<ll>`. `t.count(l,r,k)` counts values *strictly less* than `k` in `[l,r)` by binary search. $O(n log n)$ build and space; $O(log^2 n)$ per query.
 ```cpp
-struct MergeSortTree{
-    int size; vector<vector<ll>> values;
-    void init(int n){
-        size=1; while(size<n) size*=2;
-        values.resize(size*2, vector<ll>());
+struct MergeSortTree {
+    int size = 1; vector<vector<long long>> t;
+    MergeSortTree(const vector<long long>& a) {
+        while (size < (int)a.size()) size *= 2;
+        t.resize(2*size);
+        for (int i=0; i<(int)a.size(); ++i)
+            t[size+i].push_back(a[i]);
+        for (int i=size-1; i>0; --i)
+            merge(t[2*i].begin(), t[2*i].end(),
+                  t[2*i+1].begin(), t[2*i+1].end(),
+                  back_inserter(t[i]));
     }
-    void build(vector<ll> &arr, int x, int lx, int rx){
-        if(rx-lx==1){
-            if(lx<arr.size()) values[x].push_back(arr[lx]);
-            else values[x].push_back(-1);
-            return;
-        }
-        int m=(lx+rx)/2;
-        build(arr,2*x+1,lx,m);
-        build(arr,2*x+2,m,rx);
-        int i=0, j=0, asize=values[2*x+1].size(); 
-        while(i<asize && j<values[2*x+2].size()){
-            if(values[2*x+1][i]<values[2*x+2][j])
-              values[x].push_back(values[2*x+1][i++]);
-            else values[x].push_back(values[2*x+2][j++]);
-        }
-        while(i<asize)
-          values[x].push_back(values[2*x+1][i++]);
-        while(j<values[2*x+2].size())
-          values[x].push_back(values[2*x+2][j++]);
-    }
-    void build(vector<ll> &arr){ build(arr,0,0,size); }
-    int calc(int l, int r, int x, int lx, int rx, int k){
-        if(lx>=r || rx<=l) return 0;
-        if(lx>=l && rx<=r){
-            int lft=-1, rght=values[x].size();
-            while(rght-lft>1){
-                int mid=(lft+rght)/2;
-                if(values[x][mid]<k) lft=mid;
-                else rght=mid;
+    int count(int l,int r,long long k) {
+        int ans = 0;
+        for (l+=size,r+=size; l<r; l/=2,r/=2) {
+            if (l&1) {
+                ans += lower_bound(t[l].begin(),
+                    t[l].end(), k)-t[l].begin();
+                ++l;
             }
-            return lft+1;
+            if (r&1) {
+                --r;
+                ans += lower_bound(t[r].begin(),
+                    t[r].end(), k)-t[r].begin();
+            }
         }
-        int m=(lx+rx)/2;
-        return calc(l,r,2*x+1,lx,m,k) + calc(l,r,2*x+2,m,rx,k);
+        return ans;
     }
-    int calc(int l, int r, int k){ return calc(l,r,0,0,size,k); }
 };
 ```
-])
 
-#block(breakable: false, [
-== janY mass operations segment tree
+]
+#reference-page[
+
+== Lazy segment tree
+
+`SumSegmentTree t(a)` builds from a nonempty `vector<ll>`. `t.add(l,r,x)` adds `x` over `[l,r)`; `t.sum(l,r)` returns the sum. Each node stores its sum and the addition owed to its children. Build $O(n)$; each operation $O(log n)$.
 ```cpp
-struct item { ll x; item(ll x=0) : x(x) {} };
-struct segtree {
-    int size; vector<item> values, ops;
-    item NEUTRAL=0, DEFAULT=0, NOOP=0;
-    item modify_op(item a, item b, ll len) {
-        a.x += b.x*len; return a; }
-    void apply_mod_op(item &a, item b, ll len) {
-        a = modify_op(a, b, len); }
-    item calc_op(item a, item b) { return item(a.x + b.x); }
-    void init(int n) {
-        size=1; while(size<n) size<<=1;
-        values.assign(size<<1, DEFAULT);
-        ops.assign(size<<1, NOOP);
+struct SumSegmentTree {
+    int n; vector<long long> s, lazy;
+    SumSegmentTree(const vector<long long>& a)
+        : n(a.size()), s(4*n), lazy(4*n) {
+        build(1, 0, n, a);
     }
-    void build(vector<item> &arr, int x=0, int lx=0, int rx=-1) {
-        if(rx==-1) rx = size;
-        if(rx - lx ==1) {
-            values[x] =
-                (lx < arr.size()) ? arr[lx] : NEUTRAL; return;
+    void build(int v, int l, int r,
+               const vector<long long>& a) {
+        if (r-l == 1) { s[v] = a[l]; return; }
+        int m = (l+r)/2;
+        build(v*2,l,m,a); build(v*2+1,m,r,a);
+        s[v] = s[v*2] + s[v*2+1];
+    }
+    void apply(int v, int len, long long x) {
+        s[v] += x*len; lazy[v] += x;
+    }
+    void push(int v, int l, int r) {
+        int m = (l+r)/2;
+        apply(v*2,m-l,lazy[v]);
+        apply(v*2+1,r-m,lazy[v]); lazy[v] = 0;
+    }
+    void add(int v,int l,int r,int a,int b,
+             long long x) {
+        if (b<=l || r<=a) return;
+        if (a<=l && r<=b) {
+            apply(v,r-l,x); return;
         }
-        int m=(lx+rx)/2;
-        build(arr,2*x+1,lx,m);
-        build(arr,2*x+2,m,rx);
-        values[x] = calc_op(values[2*x+1], values[2*x+2]);
+        push(v,l,r); int m = (l+r)/2;
+        add(v*2,l,m,a,b,x); add(v*2+1,m,r,a,b,x);
+        s[v] = s[v*2] + s[v*2+1];
     }
-    void propagate(int x, int lx, int rx) {
-        if(rx - lx ==1) return;
-        int m=(lx+rx)/2;
-        apply_mod_op(ops[2*x+1], ops[x],1);
-        apply_mod_op(values[2*x+1], ops[x],m-lx);
-        apply_mod_op(ops[2*x+2], ops[x],1);
-        apply_mod_op(values[2*x+2], ops[x],rx-m);
-        ops[x] = NOOP;
+    long long sum(int v,int l,int r,int a,int b) {
+        if (b<=l || r<=a) return 0;
+        if (a<=l && r<=b) return s[v];
+        push(v,l,r); int m = (l+r)/2;
+        return sum(v*2,l,m,a,b) +
+               sum(v*2+1,m,r,a,b);
     }
-    void set(int l, int r, ll v, int x=0, int lx=0, int rx=-1) {
-        if(rx==-1) rx = size; propagate(x, lx, rx);
-        if(lx >= r || rx <= l) return;
-        if(lx >= l && rx <= r) {
-            apply_mod_op(ops[x], item(v),1);
-            apply_mod_op(values[x], item(v), rx-lx); return;
-        }
-        int m=(lx+rx)/2;
-        set(l,r,v,2*x+1,lx,m); set(l,r,v,2*x+2,m,rx);
-        values[x] = calc_op(values[2*x+1], values[2*x+2]);
+    void add(int l,int r,long long x) {
+        add(1,0,n,l,r,x);
     }
-    item calc(int l, int r, int x=0, int lx=0, int rx=-1) {
-        if(rx==-1) rx = size; propagate(x, lx, rx);
-        if(lx >= r || rx <= l) return NEUTRAL;
-        if(lx >= l && rx <= r) return values[x];
-        int m=(lx+rx)/2;
-        return
-            calc_op(calc(l,r,2*x+1,lx,m), calc(l,r,2*x+2,m,rx));
+    long long sum(int l,int r) {
+        return sum(1,0,n,l,r);
     }
 };
 ```
-])
 
-#block( breakable: false,[
-== janY fenwick tree range update
-
-```cpp
-struct fenwick { // range update
-    ll *bit1, *bit2; int fsize;
-    void init(int n){
-        fsize=n; bit1=new ll[n+1](); bit2=new ll[n+1]();
-    }
-    ll getSum(ll BIT[], int i){
-        ll s=0; i++; while(i>0){ s += BIT[i]; i -= i & -i; }
-        return s;
-    }
-    void updateBIT(ll BIT[], int i, ll v){
-        i++; while(i <= fsize){ BIT[i] += v; i += i & -i; }
-    }
-    ll sum(int x){
-        return getSum(bit1,x)*x - getSum(bit2,x);
-    }
-    void add(int l, int r, ll v){
-        updateBIT(bit1,l,v); updateBIT(bit1,r+1,-v);
-        updateBIT(bit2,l,v*(l-1)); updateBIT(bit2,r+1,-v*r);
-    }
-    ll calc(int l, int r){
-        return sum(r) - sum(l-1);
-    }
-};
-```
-])
-
-#block( breakable: false,[
+#colbreak(weak: true)
 == Persistent segment tree
 
+`PersistentSegmentTree t(a)` stores a nonempty `vector<ll>` as version 0. `int v=t.set(0,i,x);` assigns `x` at `i` in a new version. `t.sum(v,l,r)` queries `[l,r)`; version 0 is unchanged. Updates copy one root-to-leaf path. Build $O(n)$; each call costs $O(log n)$, with $O(log n)$ new nodes per update.
 ```cpp
-#define V struct Vertex
-struct Vertex { V *l, *r; ll sum; 
-    Vertex(ll val){l=r=nullptr; sum=val;} 
-    Vertex(V* le, V* ri){l=le;r=ri;sum=(l?l->sum:0)+(r?r->sum:0);} 
-}; 
-int siz; 
-vector<V*> start_nodes; 
-V* build(int lx, int rx, vl &a){
-    if (lx == rx-1) return new V(a[lx]);
-    return new V(build(lx,(lx+rx)/2,a),build((lx+rx)/2,rx,a));
-} 
-V* build(vl &a){ siz = a.size(); return build(0, siz, a); } 
-ll calc(V* v, int lx, int rx, int l, int r){
-    if(lx >= r || rx <= l) return 0;
-    if(lx >= l && rx <= r) return v->sum;
-    int m = (lx + rx) / 2;
-    return calc(v->l, lx, m, l, r) + calc(v->r, m, rx, l, r);
-} 
-ll calc(V* v, int l, int r){
-    if (l>r) return 0;
-    return calc(v,0,siz,l,r);
-} 
-V* upd(V* v, int lx, int rx, int i, ll val){
-    if(lx == rx-1) return new V(val);
-    int m = (lx + rx) / 2;
-    if (i < m) return new V(upd(v->l, lx, m, i, val), v->r);
-    else return new V(v->l, upd(v->r, m, rx, i, val));
-} 
-V* upd(V* v, int i, ll val){ return upd(v, 0, siz, i, val); }
+struct PersistentSegmentTree {
+    struct Node { int l, r; long long sum; };
+    int n; vector<Node> t; vector<int> roots;
+    PersistentSegmentTree(
+        const vector<long long>& a) : n(a.size()) {
+        roots.push_back(build(0,n,a));
+    }
+    int node(int l,int r,long long s) {
+        t.push_back({l,r,s});
+        return (int)t.size()-1;
+    }
+    int build(int l,int r,
+              const vector<long long>& a) {
+        if (r-l==1) return node(-1,-1,a[l]);
+        int m=(l+r)/2;
+        int x=build(l,m,a), y=build(m,r,a);
+        return node(x,y,t[x].sum+t[y].sum);
+    }
+    int update(int v,int l,int r,int i,
+               long long x) {
+        if (r-l==1) return node(-1,-1,x);
+        int m=(l+r)/2, a=t[v].l, b=t[v].r;
+        if (i<m) a=update(a,l,m,i,x);
+        else b=update(b,m,r,i,x);
+        return node(a,b,t[a].sum+t[b].sum);
+    }
+    long long query(int v,int l,int r,int a,int b) {
+        if (b<=l || r<=a) return 0;
+        if (a<=l && r<=b) return t[v].sum;
+        int m=(l+r)/2;
+        return query(t[v].l,l,m,a,b) +
+               query(t[v].r,m,r,a,b);
+    }
+    int set(int ver,int i,long long x) {
+        int root=update(roots[ver],0,n,i,x);
+        roots.push_back(root);
+        return roots.size()-1;
+    }
+    long long sum(int ver,int l,int r) {
+        return query(roots[ver],0,n,l,r);
+    }
+};
 ```
-])
+
+]
+#reference-page[
+
+== Trie
+
+After `Trie t; t.add("car");`, `t.contains("car")` is true and `t.contains("ca")` false. Nodes mark which prefixes are words. Use `a` to `z`; the empty word is allowed. $O(|s|)$ per call, 26 child slots per node.
+```cpp
+struct Trie {
+    struct Node {
+        int next[26]; bool out = false;
+        Node() { fill(next, next+26, -1); }
+    };
+    vector<Node> t{1};
+    void add(const string& s) {
+        int v = 0;
+        for (char c : s) {
+            int x = c-'a';
+            if (t[v].next[x] == -1) {
+                t[v].next[x] = t.size();
+                t.emplace_back();
+            }
+            v = t[v].next[x];
+        }
+        t[v].out = true;
+    }
+    bool contains(const string& s) {
+        int v = 0;
+        for (char c : s) {
+            v = t[v].next[c-'a'];
+            if (v == -1) return false;
+        }
+        return t[v].out;
+    }
+};
+```
+
+== Disjoint Set Union
+
+`DSU d(n)` creates singleton sets. `d.unite(a,b)` merges sets; `d.f(a)==d.f(b)` tests connectivity; `d.size(a)` gives set size. Path compression and union by size take amortized $O(alpha(n))$ per call.
+```cpp
+struct DSU {
+    vector<int> p; // roots store minus the set size
+    DSU(int n) : p(n,-1) {}
+    int f(int a) { return p[a]<0 ? a : p[a]=f(p[a]); }
+    int size(int a) { return -p[f(a)]; }
+    void unite(int a,int b) {
+        a=f(a); b=f(b); if (a==b) return;
+        if (p[a]>p[b]) swap(a,b);
+        p[a]+=p[b]; p[b]=a;
+    }
+};
+```
+
+#colbreak(weak: true)
+== Aho-Corasick <aho>
+
+Call `ac.add(p)` for each nonempty lowercase pattern, then `ac.build()` once. Scan lowercase text starting at `v=0`: after `v=ac.step(v,c)`, `ac.count(v)` counts patterns ending *at this byte*, including duplicates. Sum these counts for all occurrences. Failure links include matches that are suffixes of longer matches. With $n$ trie nodes, building costs $O(26n)$; scanning is linear in text length.
+```cpp
+struct AhoCorasick {
+    struct Node {
+        int next[26], link = 0, out = 0;
+        Node() { fill(next, next+26, -1); }
+    };
+    vector<Node> t{1};
+    void add(const string& s) {
+        int v = 0;
+        for (char c : s) {
+            int x = c-'a';
+            if (t[v].next[x] == -1) {
+                t[v].next[x] = t.size();
+                t.emplace_back();
+            }
+            v = t[v].next[x];
+        }
+        ++t[v].out;
+    }
+    void build() {
+        queue<int> q;
+        for (int c=0; c<26; ++c) {
+            int u = t[0].next[c];
+            if (u == -1) t[0].next[c] = 0;
+            else q.push(u);
+        }
+        while (!q.empty()) {
+            int v = q.front(); q.pop();
+            t[v].out += t[t[v].link].out;
+            for (int c=0; c<26; ++c) {
+                int u = t[v].next[c];
+                int w = t[t[v].link].next[c];
+                if (u == -1) t[v].next[c] = w;
+                else { t[u].link = w; q.push(u); }
+            }
+        }
+    }
+    int step(int v,char c) {
+        return t[v].next[c-'a'];
+    }
+    int count(int v) { return t[v].out; }
+};
+```
+]

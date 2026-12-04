@@ -1,64 +1,78 @@
-// TEMP: disable syntax highlighting colors for black-and-white printing.
-#show raw.where(lang: "cpp"): it => raw(it.text, block: it.block, lang: none)
+#import "print-layout.typ": reference-page
+#let print-part = sys.inputs.at("print-part", default: none)
+#set document(
+  title: "LU ICPC kladīte ;)" + if print-part == none { "" } else { " · Part " + print-part },
+  author: ("Krišjānis Petručeņa", "Matīss Kristiņš", "Valters Kalniņš", "Kristaps Štāls"),
+)
+#set page(
+  paper: "a4", flipped: true, binding: left,
+  margin: (inside: 1.5cm, outside: 0.8cm, top: 1.4cm, bottom: 0.9cm),
+  header-ascent: 0.35cm,
+  header: context [
+    *University of Latvia* · ICPC notebook #h(1fr)
+    #if here().page() < locate(<structures>).page() [*Part I* · Foundations and contest checks] else [*Part II* · Data structures and algorithms]
+    #h(0.7em) #counter(page).display("1/1", both: true)
+    #v(-3pt)
+    #line(length: 100%, stroke: 0.4pt)
+  ],
+)
+#set columns(gutter: 22pt)
+#set text(font: "New Computer Modern", size: 10.5pt)
+#set par(justify: false, leading: 0.48em)
+#set heading(numbering: "1.1")
+#show heading.where(level: 1): set text(size: 16pt)
+#show heading.where(level: 2): set text(size: 12.5pt)
+#show heading.where(level: 2): set block(above: 9pt, below: 8pt)
 
-#set text(size: 8pt,font: "New Computer Modern",)
-#set page(paper: "a4",flipped: true,margin: (x:1cm,y:1cm))
-#set page(header: context [
-#block(inset:5pt)[
-  *University of Latvia*
-  #h(1fr)
-  #counter(page).display(
-    "1/1",
-    both: true,
-  )
+// Keep listings legible on a monochrome printout.
+#show raw.where(lang: "cpp").or(raw.where(lang: "sh")): it => raw(it.text, block: it.block)
+#show raw: set text(size: 9.5pt)
+#show raw.where(block: true): set par(leading: 3.1pt)
+#show raw.where(block: true): set block(above: 9pt, below: 6pt)
+
+#reference-page[
+#text(size: 22pt, weight: "bold")[LU ICPC kladīte ;)]
+#h(1fr) #text(size: 12pt)[Algorithm index · GNU C++17]
+#v(9pt)
+#let entries = selector(heading.where(outlined: true))
+#let index(target) = {
+  set text(size: 9.5pt)
+  show outline.entry.where(level: 1): set text(weight: "bold")
+  outline(title: none, indent: 0.85em, target: target)
+}
+#grid(
+  columns: (1fr, 1fr, 1fr), column-gutter: 17pt, row-gutter: 7pt,
+  grid.cell(colspan: 2, text(12.5pt, weight: "bold")[Part I · Foundations and contest checks]),
+  text(12.5pt, weight: "bold")[Part II · Structures and algorithms],
+  [
+    #index(entries.before(<geometry>, inclusive: false))
+    #v(1.2em)
+    *Reading a listing* \
+    Start with the GNU C++17 setup in @common-setup. Positions are zero-based unless the entry says otherwise. The range `[l,r)` includes `l` and excludes `r`.
+    #v(1em)
+    *Printing and stapling* \
+    Print double-sided on landscape A4, flipping on the short edge. Separate the stack before page #context locate(<structures>).page() and staple each part on the left.
+  ],
+  [
+    #index(entries.after(<geometry>, inclusive: true).before(<structures>, inclusive: false))
+    #v(1.2em)
+    *Testing a copied listing?* \
+    Start with @quick-checks. Keep Part I open beside the implementation in Part II. The stress test in @stress-test prints the first failing range update and query.
+  ],
+  index(entries.after(<structures>, inclusive: true)),
+)
 ]
-])
 
-#set par(justify: true)
-#set document(title: "LU ICPC kladīte ;)",author: ("Krišjānis Petručeņa","Matīss Kristiņš", "Valters Kalniņš", "Kristaps Štāls"))
-#set heading(numbering: "1.")
-// #show: columns.with(3, gutter: 2em)
-#columns(3, gutter: 2em)[
-
-#show heading.where(
-  level: 1
-): it => block(width: 100%)[
-  #set align(center)
-  #set text(12pt, weight: "regular")
-  #it.body
-  #v(1em)
-]
-
-#align(center)[#block(text(weight: 700, 1.75em, "LU ICPC kladīte ;)"))]
-#outline(indent: 2em)
-
+#set page(columns: 2)
 #include "1-cpplang.typ"
-
-
 #include "2-algebra.typ"
-
-#colbreak()
-
 #include "3-geometry.typ"
+#include "8-contest.typ"
 
-#colbreak()
-
+// An odd start keeps the packets on separate sheets in a single duplex job.
+#pagebreak(to: "odd", weak: true)
 #include "4-structures.typ"
-
-#colbreak()
-
-#include "5-graph.typ"
-
-#colbreak()
-
 #include "6-strings.typ"
-
-#colbreak()
-
+#include "5-graph.typ"
 #include "7-dynamic.typ"
-
-#colbreak()
-
-]
-
-#include "8-other.typ"
+#context assert(here().page() <= 25, message: "The two parts exceed the 25-side limit.")

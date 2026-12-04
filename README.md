@@ -1,5 +1,18 @@
 # lu-icpc-notebook
 
+[Complete contest notebook](notebook.pdf) · [Print Part I](notebook-part-1.pdf) · [Print Part II](notebook-part-2.pdf)
+
+Print on landscape A4, double-sided, flipping on the **short edge**. The combined notebook is 24 sides; separate the sheets after page 12 and staple each stack on the left. The two print files give the same six sheets per part, with the original page numbers and extra space at the binding.
+
+For on-screen reading, the complete PDF retains accessibility tags, bookmarks, and links between the parts. The separate PDFs are page-range exports for printing.
+
+- **Part I, pp. 1-12:** index, C++, algebra, geometry, and contest techniques. The quick checks, stress test, and troubleshooting sheet can stay open alongside a listing in Part II.
+- **Part II, pp. 13-24:** data structures, strings, graphs, and dynamic programming. Its opening page repeats the C++ setup it needs; its back cover has a local index.
+
+Run `sh build-print.sh` to rebuild all three PDFs, or `typst compile notebook.typ` for the combined notebook. The split is taken from the start of Data Structures. Each `reference-page` groups complete entries and stops the build if they spill onto another page. The 25-side limit includes both parts and the index.
+
+The listings assume GNU C++17; the usage notes take inspiration from [KACTL](https://github.com/kth-competitive-programming/kactl/blob/main/kactl.pdf). To run a quick check, copy the matching algorithm and put its assertions inside `main` with assertions enabled.
+
 ![screenshot](assets/ss_20240307.png)
 
 
@@ -18,7 +31,7 @@
 - [X] Linear Sieve
 - [ ] Miller Rabin (deterministic)
 - [ ] Pollard Rho
-- [ ] Euler's Totient
+- [X] Euler's Totient
 - [X] Modular Inverse
 - [ ] Chinese Remainder Theorem
 - [ ] Garner's Algorithm
@@ -34,14 +47,13 @@
 - [ ] Arbitrary Precision
 - [X] Fast Fourier Transform
 - [ ] Continued Fractions
-- [ ] System of Linear Equations
+- [X] System of Linear Equations
 
 ## Data Structures
 
 - [X] Sparse Table
 - [X] Disjoint Set Union
 - [X] Fenwick Tree
-- [X] Fenwick Tree Range Update
 - [ ] Sqrt decomposition
 - [X] Segment Tree
 - [X] Treap
@@ -68,6 +80,7 @@
 
 ## Graph algorithms
 
+- [X] Eulerian Path
 - [X] Floyd-Warshall
 
 ## Geometry
@@ -85,4 +98,4 @@
 - [X] Convex Hull
 - [ ] Point in Polygon test
 - [ ] Pick's Theorem
-- [ ] Closest pair of points
+- [X] Closest pair of points

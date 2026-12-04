@@ -1,319 +1,310 @@
+#import "print-layout.typ": reference-page
 
-= Graph algorithms
+#reference-page[
+= Graph algorithms <graphs>
+
+Vertices are numbered `0` through `n-1`; $V$ and $E$ count vertices and edges. For shortest paths, use `ll` distances: finite answers must be smaller than `INF`, and intermediate sums must fit.
+
 == Bellman-Ford
-
+`bellman(n,s,edges)` accepts negative weights. It returns distances (`INF` if unreachable) and a flag: a relaxation on pass $V$ means a negative cycle is reachable from `s`. Distances downstream of such a cycle are unbounded below; the vector does *not* mark them. To flag them, search forward from every vertex relaxed on the last pass. Add both directions for an undirected edge. $O(V E)$ time.
 ```cpp
-void solve()
-{
-    vector<int> d(n, INF);
-    d[v] = 0;
-    for (;;) {
-        bool any = false;
-
-        for (Edge e : edges)
-            if (d[e.a] < INF)
-                if (d[e.b] > d[e.a] + e.cost) {
-                    d[e.b] = d[e.a] + e.cost;
-                    any = true;
-                }
-
-        if (!any)
-            break;
-    }
-    // display d, for example, on the screen
+struct BFEdge { int u, v; long long w; };
+pair<vector<long long>, bool> bellman(
+    int n, int s, const vector<BFEdge>& e) {
+  const long long INF = 1LL << 62;
+  vector<long long> d(n, INF);
+  d[s] = 0;
+  bool changed = false;
+  for (int i = 0; i < n; ++i) {
+    changed = false;
+    for (auto [u, v, w] : e)
+      if (d[u] != INF && d[v] > d[u]+w) {
+        d[v] = d[u]+w;
+        changed = true;
+      }
+    if (!changed) break;
+  }
+  return {d, changed};
 }
 ```
 
+*Quick check: is the negative cycle reachable?* The cycle `2->3->2` must not trip the flag for a search starting at `0`.
+```cpp
+vector<BFEdge> e{{0,1,2},{2,3,-1},{3,2,0}};
+auto [d,cycle] = bellman(4,0,e);
+assert(!cycle && d[2]==(1LL<<62));
+assert(bellman(4,2,e).second);
+```
+
+#colbreak(weak: true)
 == Dijkstra
+`g[u]` lists `(neighbor,weight)` pairs. All weights must be nonnegative. `dijkstra(g,s)` returns distances from `s`, or `INF` for unreachable vertices. The heap may contain stale entries: $O(V + E log(1+E))$ time, or $O((V+E) log V)$ for a simple graph.
 ```cpp
-vector<int> adj[N], adjw[N];
-int dist[N];
-
-memset(dist, 63, sizeof(dist));
-priority_queue<pii> pq;
-pq.push(mp(0,0));
-
-while (!pq.empty()) {
-  int u = pq.top().nd;
-  int d = -pq.top().st;
-  pq.pop();
-
-  if (d > dist[u]) continue;
-  for (int i = 0; i < adj[u].size(); ++i) {
-    int v = adj[u][i];
-    int w = adjw[u][i];
-    if (dist[u] + w < dist[v])
-      dist[v] = dist[u]+w, pq.push(mp(-dist[v], v));
+vector<long long> dijkstra(
+    const vector<vector<pair<int,int>>>& g, int s) {
+  const long long INF = 1LL << 62;
+  vector<long long> d(g.size(), INF);
+  using P = pair<long long,int>;
+  priority_queue<P, vector<P>, greater<P>> q;
+  d[s] = 0; q.push({0,s});
+  while (!q.empty()) {
+    auto [du,u] = q.top(); q.pop();
+    if (du != d[u]) continue;
+    for (auto [v,w] : g[u])
+      if (d[v] > du+w) {
+        d[v] = du+w; q.push({d[v],v});
+      }
   }
+  return d;
 }
 ```
 
-== Floyd-Warshall 
-
+== Floyd-Warshall <all-pairs>
+Initialize `d[i][i]=0`, all other entries to `INF = 1LL<<62`, then take the minimum with each directed edge weight. `floyd(d)` skips paths through `INF` before adding, and overwrites the matrix in $O(V^3)$ time and $O(V^2)$ space. If `d[k][k]<0`, every pair $i,j$ with $i -> k -> j$ has no finite shortest distance.
 ```cpp
-int adj[N][N]; // no-edge = INF
-
-for (int k = 0; k < n; ++k)
-  for (int i = 0; i < n; ++i)
-    for (int j = 0; j < n; ++j)
-      adj[i][j] = min(adj[i][j], adj[i][k]+adj[k][j]);
+void floyd(vector<vector<long long>>& d) {
+  const long long INF = 1LL << 62;
+  int n = d.size();
+  for (int k = 0; k < n; ++k)
+    for (int i = 0; i < n; ++i)
+      for (int j = 0; j < n; ++j)
+        if (d[i][k] != INF && d[k][j] != INF)
+          d[i][j] = min(d[i][j],
+                        d[i][k]+d[k][j]);
+}
 ```
 
+*Quick check: unreachable stays unreachable.* Adding a negative edge to `INF` must not create a path from `0` to `2`.
+```cpp
+const ll inf = 1LL<<62;
+vector<vector<ll>> a{{0,inf,inf},{inf,0,-2},{inf,inf,0}};
+floyd(a); assert(a[0][2]==inf);
+```
+
+]
+#reference-page[
 == Bridges & articulations
-
+Create `Cuts c(n)` and call `c.add(u,v)` once per undirected edge. After `c.run()`, `c.art[v]` flags vertices whose removal increases the number of components. `c.bridges` lists bridge IDs; edges are numbered from zero as they are inserted. Skipping the parent *edge* handles parallel edges. $O(V+E)$ time; recursive DFS.
 ```cpp
-// Articulation points and Bridges O(V+E)
-int par[N], art[N], low[N], num[N], ch[N], cnt;
-
-void articulation(int u) {
-  low[u] = num[u] = ++cnt;
-  for (int v : adj[u]) {
-    if (!num[v]) {
-      par[v] = u; ch[u]++;
-      articulation(v);
-      if (low[v] >= num[u]) art[u] = 1;
-      if (low[v] >  num[u]) { /* u-v bridge */ }
-      low[u] = min(low[u], low[v]);
-    }
-    else if (v != par[u]) low[u] = min(low[u], num[v]);
+struct Cuts {
+  int n, timer = 0, m = 0;
+  vector<vector<pair<int,int>>> g;
+  vector<int> tin, low, art, bridges;
+  Cuts(int n): n(n), g(n), tin(n,-1),
+               low(n), art(n) {}
+  void add(int u, int v) {
+    g[u].push_back({v,m});
+    g[v].push_back({u,m++});
   }
-}
-
-for (int i = 0; i < n; ++i) if (!num[i])
-  articulation(i), art[i] = ch[i]>1;
+  void dfs(int u, int pe) {
+    tin[u] = low[u] = timer++;
+    int children = 0;
+    for (auto [v,id] : g[u]) {
+      if (id == pe) continue;
+      if (tin[v] != -1) low[u] = min(low[u],tin[v]);
+      else {
+        ++children; dfs(v,id);
+        low[u] = min(low[u],low[v]);
+        if (low[v] > tin[u]) bridges.push_back(id);
+        if (pe != -1 && low[v] >= tin[u])
+          art[u] = 1;
+      }
+    }
+    if (pe == -1 && children > 1) art[u] = 1;
+  }
+  void run() {
+    for (int u = 0; u < n; ++u)
+      if (tin[u] == -1) dfs(u,-1);
+  }
+};
 ```
 
-== Dinic's max flow / matching
+#colbreak(weak: true)
+== Eulerian path
+Give `euler(n,edges)` one pair per undirected edge, including parallel edges and loops. It returns $E+1$ vertices in trail order, or empty on failure. Non-isolated vertices must be connected: start at an odd vertex if there are two, or any non-isolated vertex if all degrees are even. With no edges, the result is `{0}` if `n>0`, otherwise empty.
 
-Time complexity:
-- generally: $O(E V^2)$
-- small flow: $O(F (V + E))$
-- bipartite graph or unit flow: $O(E sqrt(V))$
-Usage:
-- dinic()
-- add_edge(from, to, capacity)   
-- recover() (optional) 
-
-#block(breakable: false, [
+Hierholzer's algorithm walks unused edges, then appends vertices as it backtracks. Reversing this list joins the walks into one trail. $O(V+E)$ time and space.
 ```cpp
-const ll N=1e5+5, INF=1e9;
-struct edge{ll v, c, f;};
-
-ll src=0, snk=N-1, h[N], ptr[N];
-vector<edge> edgs;
-
-vector<ll> g[N];
-
-void add_edge(ll u, ll v, ll c) {
-    edgs.push_back({v,c,0}), edgs.push_back({u,0,0});
-    ll k=edgs.size();
-    g[u].push_back(k), g[v].push_back(k+1);
-}
-
-bool bfs() {
-    memset(h, 0, sizeof(h));
-    queue<ll> q;
-    h[src]=1;
-    q.push(src);
-    while(!q.empty()){
-        ll u=q.front();q.pop();
-        for(ll i:g[u]){
-            ll v=edgs[i].v;
-            if(!h[v]&&edgs[i].f<edgs[i].c)
-                q.push(v),h[v]=h[u]+1;
-        }
+vector<int> euler(int n,
+                  const vector<pair<int,int>>& e) {
+  if (!n) return {};
+  vector<vector<pair<int,int>>> g(n);
+  for (int i = 0; i < (int)e.size(); ++i) {
+    auto [u,v] = e[i];
+    g[u].push_back({v,i});
+    g[v].push_back({u,i});
+  }
+  int start = 0, odd = 0;
+  for (int u = 0; u < n; ++u) {
+    if (!g[u].empty()) start = u;
+    odd += g[u].size()%2;
+  }
+  if (odd != 0 && odd != 2) return {};
+  if (odd == 2)
+    for (int u = 0; u < n; ++u)
+      if (g[u].size()%2) { start = u; break; }
+  vector<int> pos(n), used(e.size());
+  vector<int> st{start}, out;
+  while (!st.empty()) {
+    int u = st.back();
+    while (pos[u] < (int)g[u].size() &&
+           used[g[u][pos[u]].second]) ++pos[u];
+    if (pos[u] == (int)g[u].size()) {
+      out.push_back(u); st.pop_back();
+    } else {
+      auto [v,id] = g[u][pos[u]++];
+      used[id] = 1; st.push_back(v);
     }
-    return h[snk];
+  }
+  if (out.size() != e.size()+1) return {};
+  reverse(out.begin(),out.end());
+  return out;
 }
+```
+For edges `{(0,1),(0,1),(1,2)}`, one valid trail is `1,0,1,2`: the repeated endpoint pair represents two distinct edges.
 
-ll dfs(ll u, ll flow){
-    if(!flow or u==snk) return flow;
-    for(ll &i=ptr[u];i<g[u].size();i++){
-        edge &dir=edgs[g[u][i]],&rev=edgs[g[u][i]^1];
-        if(h[dir.v]!=h[u]+1) continue;
-        ll inc=min(flow,dir.c-dir.f);
-        inc=dfs(dir.v,inc);
-        if(inc){ dir.f+=inc,rev.f-=inc; return inc;}
+]
+#reference-page[
+== Dinic's max flow / bipartite matching
+`Dinic f(n); int id = f.add(u,v,cap);` adds a directed edge of nonnegative capacity. `f.flow(s,t)` returns the *additional* flow sent between distinct terminals; read `f.e[id].f` for flow on that edge. BFS builds levels; DFS pushes along increasing levels until no such path remains. $O(V^2 E)$ time.
+
+For bipartite matching, direct edges source → left → right → sink, all with capacity 1. The flow value is the matching size; left-right edges carrying 1 are the pairs. $O(E sqrt(V))$ for this network.
+```cpp
+struct Dinic {
+  struct Edge { int to; long long cap, f; };
+  int n;
+  vector<Edge> e;
+  vector<vector<int>> g;
+  vector<int> level, ptr;
+  Dinic(int n): n(n), g(n), level(n), ptr(n) {}
+  int add(int u, int v, long long cap) {
+    int id = e.size();
+    e.push_back({v,cap,0});
+    e.push_back({u,0,0});
+    g[u].push_back(id); g[v].push_back(id^1);
+    return id;
+  }
+  bool bfs(int s, int t) {
+    fill(level.begin(),level.end(),-1);
+    queue<int> q; q.push(s); level[s] = 0;
+    while (!q.empty()) {
+      int u = q.front(); q.pop();
+      for (int id : g[u]) {
+        auto a = e[id];
+        if (a.f < a.cap && level[a.to] == -1) {
+          level[a.to] = level[u]+1; q.push(a.to);
+        }
+      }
+    }
+    return level[t] != -1;
+  }
+```
+
+#colbreak(weak: true)
+*Dinic, continued:* DFS sends flow on the level graph; `flow` rebuilds the levels when those paths are exhausted.
+```cpp
+  long long dfs(int u, int t, long long f) {
+    if (u == t || !f) return f;
+    for (int &i = ptr[u];
+         i < (int)g[u].size(); ++i) {
+      int id = g[u][i], v = e[id].to;
+      if (level[v] != level[u]+1) continue;
+      long long rem = e[id].cap-e[id].f;
+      long long x = dfs(v,t,min(f,rem));
+      if (x) {
+        e[id].f += x; e[id^1].f -= x; return x;
+      }
     }
     return 0;
-}
-
-ll dinic(){
-    ll flow=0;
-    while(bfs()){
-        memset(ptr,0,sizeof(ptr));
-        while(ll inc=dfs(src,INF)) flow += inc;
+  }
+  long long flow(int s, int t) {
+    long long ans = 0, x;
+    while (bfs(s,t)) {
+      fill(ptr.begin(),ptr.end(),0);
+      while ((x = dfs(s,t,LLONG_MAX))) ans += x;
     }
-    return flow;
-}
-
-vector<pair<ii,ll>> recover() {
-    vector<pair<ii,ll>> res;
-    for(ll i=0;i<edgs.size();i+=2){
-        if(edgs[i].f>0){
-            ll v=edgs[i].v, u=edgs[i^1].v;
-            res.push_back({{u,v},edgs[i].f});
-        }
-    }
-    return res;
-}
+    return ans;
+  }
+};
 ```
-])
 
 == Flow with demands
+To find a circulation with edge bounds $0 <= L <= R$, start all balances at zero. For each $u -> v$, reserve its lower bound: add a Dinic edge of capacity $R-L$, subtract $L$ from `bal[u]`, and add $L$ to `bal[v]`. A positive balance must send that much extra flow *out*.
 
-Finding an arbitrary flow
-- Assume a network with $[L;R]$ on edges (some may have $L = 0$), let's call it old network.
-- Create a New Source and New Sink (this will be the src and snk for Dinic).
-- Modelling network:
-  + Every edge from the old network will have cost $R - L$
-  + Add an edge from New Source to every vertex $v$ with cost:
-    - $S(L)$ for every $(u, v)$. (sum all $L$ that LEAVES $v$)
-  + Add an edge from every vertex $v$ to New Sink with cost:
-    - $S(L)$ for every $(v, w)$. (sum all $L$ that ARRIVES $v$)
-  + Add an edge from Old Source to Old Sink with cost INF (circulation problem)
-- The Network will be valid if and only if the flow saturates the network (max flow == $S(L)$)
+Add a super-source $S$ and super-sink $T$. For `bal[v]>0`, add $S -> v$ of capacity `bal[v]`; for `bal[v]<0`, add $v -> T$ of capacity `-bal[v]`. The bounds are feasible iff `flow(S,T)` equals the sum of positive balances. Recover each original edge flow as `L + f.e[id].f`.
 
-Finding Min Flow
-- To find min flow that satisfies just do a binary search in the (Old Sink -> Old Source) edge
-- The cost of this edge represents all the flow from old network
-- Min flow = $S(L)$ that arrives in Old Sink + flow that leaves (Old Sink -> Old Source)
+For a nonnegative $s -> t$ flow, first add a return edge $t -> s$ with capacity equal to the sum of original upper bounds (use a type that fits). Its flow is the original flow value. To minimize that value, binary-search the smallest feasible capacity on the return edge, rebuilding a fresh network for each test.
 
+*Sign check:* A single edge $s -> t$ with bounds `[2,5]` gives `bal[s]=-2`, `bal[t]=2`. The extra network must send 2 along $S -> t -> s -> T$, using the return edge. The original edge can then carry exactly its lower bound, 2.
+
+]
+#reference-page[
 == Kosaraju's SCCs
-
-#block( breakable: false,[
-#text(fill:blue, link("https://judge.yosupo.jp/submission/252308"))
-
-#image("./assets/sccs.png", width: 60%)
-
-12 minutes to implement and debug
-
+Two vertices share a strongly connected component iff each can reach the other. `scc(g)` takes a directed adjacency list and returns an ID per vertex: for an edge $u -> v$ between components, `id[u] < id[v]`. Group vertices by ID to obtain component lists. The second DFS follows reversed edges in decreasing finish order. $O(V+E)$ time and space; both searches are recursive.
 ```cpp
-namespace kosaraju {
-  vi adj[MAX_N], adjt[MAX_N], topo;
-  bitset<MAX_N> vis;
-  // first dfs to get topological order
-  void visit(int v) {
-      vis[v]=1;
-      for(int u: adj[v]) if(!vis[u]) visit(u);
-      topo.pb(v);
-  }
-  vvi res;
-  // second dfs on transpose graph
-  void assign(int v, int r) {
-      vis[v]=0; res.back().pb(v);
-      for(int u: adjt[v]) if(vis[u]) assign(u,r);
-  }
-  /// @param el 0-indexed edge list
-  /// @param n graph node count
-  vvi sccs(vpii el, int n){
-      rep(i,n) adj[i].clear(), adjt[i].clear();
-      topo.clear(); res.clear();
-      for(pii e: el) adj[e.fi].pb(e.se), adjt[e.se].pb(e.fi);
-      // topological order
-      rep(i,n) if(!vis[i]) visit(i);
-      reverse(all(topo));
-      rep(i,n) { // sccs on transpose (reversed) graph
-          int v=topo[i];
-          if(vis[v]) res.push_back({}), assign(v,v);
-      }
-      return res;
-  }
-  void test() {
-      vpii edges={{1,4},{5,2},{3,0},{5,5},{4,1},{0,3},{4,2}};
-      vvi expected={{5},{1,4},{2},{0,3}};
-      assert(kosaraju::sccs(edges, 6)==expected);
-  }
+vector<int> scc(const vector<vector<int>>& g) {
+  int n = g.size(), k = 0;
+  vector<vector<int>> rg(n);
+  for (int u = 0; u < n; ++u)
+    for (int v : g[u]) rg[v].push_back(u);
+  vector<int> seen(n), order, comp(n,-1);
+  function<void(int)> visit = [&](int u) {
+    seen[u] = 1;
+    for (int v : g[u]) if (!seen[v]) visit(v);
+    order.push_back(u);
+  };
+  function<void(int)> assign = [&](int u) {
+    comp[u] = k;
+    for (int v : rg[u])
+      if (comp[v] == -1) assign(v);
+  };
+  for (int u = 0; u < n; ++u)
+    if (!seen[u]) visit(u);
+  reverse(order.begin(),order.end());
+  for (int u : order)
+    if (comp[u] == -1) { assign(u); ++k; }
+  return comp;
 }
 ```
-])
 
-
-#block( breakable: false,[
-== Lowest Common Ancestor
-
+#colbreak(weak: true)
+== Lowest common ancestor
+Build `LCA tree(g,r)` on a nonempty connected undirected tree rooted at `r`. `tree.lca(u,v)` gives their deepest common ancestor. `up[i][v]` is the ancestor $2^i$ steps above `v` (the root stays put). $O(V log V)$ build time and space; $O(log V)$ per query.
 ```cpp
-const int N = 1e6, M = 25;
-int anc[M][N], h[N], rt;
-
-// TODO: Calculate h[u] and set anc[0][u] = parent of node u for each u
-
-// build (sparse table)
-anc[0][rt] = rt; // set parent of the root to itself
-for (int i = 1; i < M; ++i)
-  for (int j = 1; j <= n; ++j)
-    anc[i][j] = anc[i-1][anc[i-1][j]];
-
-// query
-int lca(int u, int v) {
-  if (h[u] < h[v]) swap(u, v);
-  for (int i = M-1; i >= 0; --i) if (h[u]-(1<<i) >= h[v])
-    u = anc[i][u];
-
-  if (u == v) return u;
-
-  for (int i = M-1; i >= 0; --i) if (anc[i][u] != anc[i][v])
-    u = anc[i][u], v = anc[i][v];
-  return anc[0][u];
-}
-```
-])
-
-#block( breakable: false,[
-== General matching in a graph
-
-```cpp
-vector<int> Blossom(vector<vector<int>> graph){
-  int n = graph.size();
-  int timer = -1;
-  vector<int> mate(n, -1), label(n), parent(n), 
-              orig(n), aux(n, -1), q;
-  auto lca = [&](int x, int y) {
-    for (timer++; ; swap(x, y)) {
-      if (x == -1) continue;
-      if (aux[x] == timer) return x;
-      aux[x] = timer;
-      x = (mate[x] == -1 ? -1 : orig[parent[mate[x]]]);
-    }
-  };
-  auto blossom = [&](int v, int w, int a) {
-    while (orig[v] != a) {
-      parent[v] = w; w = mate[v];
-      if (label[w] == 1) label[w] = 0, q.push_back(w);
-      orig[v] = orig[w] = a; v = parent[w];
-    }
-  };
-  auto augment = [&](int v) {
-    while (v != -1) {
-      int pv = parent[v], nv = mate[pv];
-      mate[v] = pv; mate[pv] = v; v = nv;
-    }
-  };
-  auto bfs = [&](int root) {
-    fill(label.begin(), label.end(), -1);
-    iota(orig.begin(), orig.end(), 0);
-    q.clear(); 
-    label[root] = 0; q.push_back(root);
-    for (int i = 0; i < (int)q.size(); ++i) {
-      int v = q[i];
-      for (auto x : graph[v]) {
-        if (label[x] == -1) {
-          label[x] = 1; parent[x] = v;
-          if (mate[x] == -1) 
-            return augment(x), 1;
-          label[mate[x]] = 0; q.push_back(mate[x]);
-        } else if (label[x] == 0 && orig[v] != orig[x]) {
-          int a = lca(orig[v], orig[x]);
-          blossom(x, v, a); blossom(v, x, a);
-        }
+struct LCA {
+  int lg;
+  vector<int> depth;
+  vector<vector<int>> up;
+  LCA(const vector<vector<int>>& g, int r) {
+    int n = g.size(); lg = 1;
+    while ((1LL<<lg) <= n) ++lg;
+    depth.assign(n,-1);
+    up.assign(lg,vector<int>(n));
+    queue<int> q; q.push(r); depth[r] = 0;
+    up[0][r] = r;
+    while (!q.empty()) {
+      int u = q.front(); q.pop();
+      for (int v : g[u]) if (depth[v] == -1) {
+        depth[v] = depth[u]+1; up[0][v] = u;
+        q.push(v);
       }
     }
-    return 0;
-  };
-  for (int i = 0; i < n; i++) 
-    if (mate[i] == -1) 
-      bfs(i);
-  return mate;
-}
+    for (int i = 1; i < lg; ++i)
+      for (int u = 0; u < n; ++u)
+        up[i][u] = up[i-1][up[i-1][u]];
+  }
+  int lca(int u, int v) {
+    if (depth[u] < depth[v]) swap(u,v);
+    int d = depth[u]-depth[v];
+    for (int i = 0; i < lg; ++i)
+      if ((d>>i)&1) u = up[i][u];
+    if (u == v) return u;
+    for (int i = lg-1; i >= 0; --i)
+      if (up[i][u] != up[i][v]) {
+        u = up[i][u]; v = up[i][v];
+      }
+    return up[0][u];
+  }
+};
 ```
-])
+]

@@ -1,134 +1,145 @@
+#import "print-layout.typ": reference-page, part-two-index
 
-= Dynamic programming
-== Convex hull trick
+#reference-page[
+= Dynamic programming <dp>
 
+Both hulls below maximize a line at a given coordinate. Choose the deque if slopes and queries arrive in order; otherwise use the online container.
+
+== Convex hull trick: monotone
+For a recurrence $d_i = max_(j<i)(m_j x_i + b_j)$, insert one line per finished state and query at the next $x_i$. Use `MonotoneHull` when inserted slopes *and* query coordinates are nondecreasing. You may interleave `add(m,b)` and `query(x)`; query only after the first insert.
+
+The deque stores lines that can still win. Once the second line beats the first at $x$, it also wins for all larger $x$. Each line enters and leaves at most once: amortized $O(1)$ per operation. The cross-products below must fit `i128` (e.g. $|m|,|b| <= 10^18$).
 ```cpp
-// Convex Hull Trick
-
-// ATTENTION: This is the maximum convex hull. If you need the minimum
-// CHT use {-b, -m} and modify the query function.
-
-// In case of floating point parameters swap long long with long double
-typedef long long type;
-struct line { type b, m; };
-
-line v[N]; // lines from input
-int n; // number of lines
-// Sort slopes in ascending order (in main):
-sort(v, v+n, [](line s, line t){
-     return (s.m == t.m) ? (s.b < t.b) : (s.m < t.m); });
-
-// nh: number of lines on convex hull
-// pos: position for linear time search
-// hull: lines in the convex hull
-int nh, pos;
-line hull[N];
-
-bool check(line s, line t, line u) {
-  // verify if it can overflow. If it can just divide using long double
-  return (s.b - t.b)*(u.m - s.m) < (s.b - u.b)*(t.m - s.m);
-}
-
-// Add new line to convex hull, if possible
-// Must receive lines in the correct order, otherwise it won't work
-void update(line s) {
-  // 1. if first lines have the same b, get the one with bigger m
-  // 2. if line is parallel to the one at the top, ignore
-  // 3. pop lines that are worse
-  // 3.1 if you can do a linear time search, use 
-  // 4. add new line
-
-  if (nh == 1 and hull[nh-1].b == s.b) nh--;
-  if (nh > 0  and hull[nh-1].m >= s.m) return;
-  while (nh >= 2 and !check(hull[nh-2], hull[nh-1], s)) nh--;
-  pos = min(pos, nh);
-  hull[nh++] = s;
-}
-
-type eval(int id, type x) { return hull[id].b + hull[id].m * x; }
-
-// Linear search query - O(n) for all queries
-// Only possible if the queries always move to the right
-type query(type x) {
-  while (pos+1 < nh and eval(pos, x) < eval(pos+1, x)) pos++;
-  return eval(pos, x);
-  // return -eval(pos, x);    ATTENTION: Uncomment for minimum CHT
-}
+struct MonotoneHull {
+    struct Line {
+        ll m, b;
+        i128 at(ll x) const { return i128(m)*x+b; }
+    };
+    deque<Line> q;
+    bool redundant(Line a, Line b, Line c) {
+        return (i128(a.b)-b.b)*(i128(c.m)-b.m)
+            >= (i128(b.b)-c.b)*(i128(b.m)-a.m);
+    }
+    void add(ll m, ll b) {
+        Line line{m,b};
+        if (!q.empty() && q.back().m == m) {
+            if (q.back().b >= b) return;
+            q.pop_back();
+        }
+        while (q.size() >= 2 &&
+               redundant(q[q.size()-2], q.back(), line))
+            q.pop_back();
+        q.push_back(line);
+    }
+    i128 query(ll x) {
+        assert(!q.empty());
+        while (q.size() >= 2 && q[0].at(x) <= q[1].at(x))
+            q.pop_front();
+        return q.front().at(x);
+    }
+};
 ```
+*Example:* For $d_i = C + min_(j<i)(d_j + (x_i-x_j)^2)$ with sorted $x$ and $d_0=0$, insert slope $2x_j$ and intercept $-d_j-x_j^2$. Then $d_i=C+x_i^2 - "query"(x_i)$. Query before inserting state $i$; the stored coefficients must fit `ll`.
 
-#block( breakable: false,[
-  == Online Convex Hull Trick
+#colbreak(weak: true)
+== Online convex hull trick
+`LineContainer h; h.add(m,b); h.query(x)` gives the maximum $m x+b$ at integer $x$. Slopes and queries may arrive in *any* order. The multiset orders lines by slope and records the last integer $x$ at which each line wins, so a query is a binary search. Insert amortized $O(log n)$; query $O(log n)$. For minima, negate both coefficients and the answer if the negations fit.
 
+Adapted from #link("https://github.com/kth-competitive-programming/kactl/blob/main/content/data-structures/LineContainer.h")[KACTL's LineContainer].
 ```cpp
-
-// Source: KTH notebook
-
 struct Line {
-	mutable ll k, m, p;
-	bool operator<(const Line& o) const { return k < o.k; }
-	bool operator<(ll x) const { return p < x; }
+    ll k, m;
+    mutable i128 p;
+    bool operator<(const Line& o) const {
+        return k < o.k;
+    }
+    bool operator<(ll x) const { return p < x; }
 };
-
 struct LineContainer : multiset<Line, less<>> {
-	// (for doubles, use inf = 1/.0, div(a,b) = a/b)
-	static const ll inf = LLONG_MAX;
-	ll div(ll a, ll b) { // floored division
-		return a / b - ((a ^ b) < 0 && a % b); }
-	bool isect(iterator x, iterator y) {
-		if (y == end()) return x->p = inf, 0;
-		if (x->k == y->k) x->p = x->m > y->m ? inf : -inf;
-		else x->p = div(y->m - x->m, x->k - y->k);
-		return x->p >= y->p;
-	}
-	void add(ll k, ll m) {
-		auto z = insert({k, m, 0}), y = z++, x = y;
-		while (isect(y, z)) z = erase(z);
-		if (x != begin() && isect(--x, y)) isect(x, y = erase(y));
-		while ((y = x) != begin() && (--x)->p >= y->p)
-			isect(x, erase(y));
-	}
-	ll query(ll x) {
-		assert(!empty());
-		auto l = *lower_bound(x);
-		return l.k * x + l.m;
-	}
+    static constexpr i128 inf = i128(1) << 120;
+    static i128 floor_div(i128 a, i128 b) {
+        return a/b - ((a<0) != (b<0) && a%b != 0);
+    }
+    bool isect(iterator x, iterator y) {
+        if (y == end()) { x->p = inf; return false; }
+        if (x->k == y->k)
+            x->p = x->m > y->m ? inf : -inf;
+        else
+            x->p = floor_div(i128(y->m)-x->m,
+                             i128(x->k)-y->k);
+        return x->p >= y->p;
+    }
+    void add(ll k, ll m) {
+        auto z = insert({k,m,0}), y = z++, x = y;
+        while (isect(y,z)) z = erase(z);
+        if (x != begin() && isect(--x,y))
+            isect(x, erase(y));
+        while ((y=x) != begin() && (--x)->p >= y->p)
+            isect(x, erase(y));
+    }
+    i128 query(ll x) const {
+        assert(!empty());
+        auto l = lower_bound(x);
+        return i128(l->k)*x+l->m;
+    }
 };
 ```
-])
 
-
-
-#block( breakable: false,[
-== Longest Increasing Subsequence
-
+]
+#reference-page[
+== Longest increasing subsequence (LIS) <lis-checks>
+`lis(a)` returns the *length* of a strictly increasing subsequence; its elements need not be consecutive. `tail[j]` is the smallest last value seen for a subsequence of length `j+1`. The final `tail` need not itself be a subsequence. Use `upper_bound` for a nondecreasing LIS. $O(n log n)$ time, $O(n)$ space.
 ```cpp
-memset(dp, 63, sizeof dp);
-for (int i = 0; i < n; ++i) {
-  // increasing: lower_bound
-  // non-decreasing: upper_bound
-  int j = lower_bound(dp, dp + lis, v[i]) - dp;
-  dp[j] = min(dp[j], v[i]); lis = max(lis, j + 1);
+int lis(const vector<int>& a) {
+    vector<int> tail;
+    for (int x : a) {
+        auto it = lower_bound(all(tail), x);
+        if (it == tail.end()) tail.push_back(x);
+        else *it = x;
+    }
+    return tail.size();
 }
 ```
-])
+For `{3,1,2,2}` the strict length is 2 (`1,2`); with `upper_bound` the length is 3 (`1,2,2`).
 
-#block( breakable: false,[
-== SOS DP (Sum over Subsets)
-
-
-
-Sum over subsets (SOS) DP trick efficiently computes the sum of all the subsets of an array with time complexity $O("bits" dot 2^"bits")$.
-
+*Quick checks: equality and direction.* An equal value replaces an existing tail; it does not extend a strict subsequence. A decreasing sequence still has single-element solutions.
 ```cpp
-const int bits = 20;
-vector<int> a(1<<bits); // initial value of each subset
-vector<int> f(1<<bits); // sum over all subsets 
-// (at f[011] = a[011]+a[001]+a[010]+a[000])
-for (int i = 0; i<(1<<bits); i++){f[i] = a[i];}
-for (int i = 0; i < bits; i++) {
-  for(int mask = 0; mask < (1<<bits); mask++){
-    if(mask & (1<<i)){f[mask] += f[mask^(1<<i)];}
-  }
+assert(lis({})==0);
+assert(lis({2,2,2})==1 && lis({3,2,1})==1);
+assert(lis({3,1,2,2})==2);
+```
+
+*For the two hulls on the preceding page:* insert $y=x$, $y=x+2$ and $y=3x$. The parallel line with smaller intercept must never win. Both hulls should return `0,2,6` at `x=-2,0,2`; only `LineContainer` also permits querying them in reverse.
+```cpp
+MonotoneHull m; LineContainer h;
+for (auto [k,b] : vector<pii>{{1,0},{1,2},{3,0}}) {
+    m.add(k,b); h.add(k,b);
+}
+assert(m.query(-2)==0);
+assert(m.query(0)==2 && m.query(2)==6);
+assert(h.query(2)==6 && h.query(0)==2 && h.query(-2)==0);
+```
+
+#colbreak(weak: true)
+== SOS DP (sum over subsets) <sos-checks>
+Pass one weight per mask of $b$ bits, an array of length $2^b$. The result at mask $S$ is $sum_(T subset.eq S) a[T]$, including the empty mask and $S$ itself. For `S=0b101`, sum indices `0,1,4,5`. One pass per bit adds the contribution from masks missing that bit: $O(b 2^b)$ time.
+```cpp
+vector<ll> subset_sums(vector<ll> f) {
+    int n = f.size();
+    for (int bit = 1; bit < n; bit *= 2)
+        for (int s = 0; s < n; ++s)
+            if (s & bit) f[s] += f[s^bit];
+    return f;
 }
 ```
-])
+
+*Quick check: mask zero is a subset of every mask.* Start with a distinct power of two at each of the four masks. Every returned sum shows exactly which masks contributed.
+```cpp
+assert((subset_sums({1,2,4,8}) == vector<ll>{1,3,5,15}));
+assert((subset_sums({7}) == vector<ll>{7})); // zero bits
+```
+
+For mask `0b10`, only `0b00` and `0b10` contribute: $1+4=5$. For `0b11`, all four contribute: $1+2+4+8=15$. If `0b10` gives `7`, an ordinary prefix sum has counted mask `0b01` as well.
+
+#part-two-index()
+]
