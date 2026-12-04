@@ -1,3 +1,6 @@
+// TEMP: disable syntax highlighting colors for black-and-white printing.
+#show raw.where(lang: "cpp"): it => raw(it.text, block: it.block, lang: none)
+
 #set text(size: 8pt,font: "New Computer Modern",)
 #set page(paper: "a4",flipped: true,margin: (x:1cm,y:1cm))
 #set page(header: context [
